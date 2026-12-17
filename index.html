@@ -786,7 +786,7 @@ flutter build ios --release \
                 <li>Find the <strong>Real-Time Messaging (Pusher &amp; Laravel Reverb)</strong> card and toggle it to <strong>Active</strong>.</li>
                 <li>Select your provider:
                     <ul>
-                        <li><strong>Laravel Reverb (Self-Hosted):</strong> Click <strong>Generate Keys</strong> to generate random App ID, Key, and Secret. Set Host to your domain, Port to <code>443</code> (or <code>8080</code>), and Protocol Scheme to <code>https</code> (WSS).</li>
+                        <li><strong>Laravel Reverb (Self-Hosted):</strong> Click <strong>Generate Keys</strong> to generate random App ID, Key, and Secret. Set Host to your domain (e.g. <code>yourdomain.com</code> or <code>ws.yourdomain.com</code>). Behind an Nginx/SSL reverse proxy in production (recommended), set Port to <code>443</code> and Protocol Scheme to <code>https</code> (WSS). Only use Port <code>8080</code> with Protocol Scheme <code>http</code> (WS) for local or unencrypted connections — never combine Port <code>8080</code> with <code>https</code>.</li>
                         <li><strong>Pusher Channels:</strong> Enter your Pusher App ID, Key, Secret, Cluster (e.g. <code>ap2</code>), and TLS setting.</li>
                     </ul>
                 </li>
@@ -887,9 +887,10 @@ sudo supervisorctl update
 sudo supervisorctl status societify:*</code></pre>
 
             <h2>3. Nginx Reverse Proxy with SSL (WSS on Port 443)</h2>
-            <p>Modern browsers block unencrypted WebSockets (<code>ws://</code>) on HTTPS sites. Add the following reverse proxy block to your Nginx HTTPS server configuration (<code>/etc/nginx/sites-available/societify</code>):</p>
+            <p>Modern browsers block unencrypted WebSockets (<code>ws://</code>) on HTTPS sites, and <code>php artisan reverb:start --port=8080</code> listens on plain HTTP/WS locally. Add <strong>both</strong> location blocks below to your Nginx HTTPS server configuration (<code>/etc/nginx/sites-available/societify</code> or your CloudPanel Vhost), or proxy a dedicated subdomain (e.g. <code>ws.yourdomain.com</code>) via <code>location /</code>:</p>
 
-            <pre><code>location /app/ {
+            <pre><code># 1. Browser WebSocket connections (wss://yourdomain.com/app/...)
+location /app/ {
     proxy_pass http://127.0.0.1:8080;
     proxy_http_version 1.1;
     proxy_set_header Upgrade $http_upgrade;
@@ -900,7 +901,21 @@ sudo supervisorctl status societify:*</code></pre>
     proxy_set_header X-Forwarded-Proto https;
     proxy_read_timeout 60s;
     proxy_send_timeout 60s;
+}
+
+# 2. Backend HTTP REST triggers (Test Reverb Connection &amp; Laravel broadcasts)
+location /apps/ {
+    proxy_pass http://127.0.0.1:8080;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto https;
 }</code></pre>
+
+            <div class="alert alert-warning">
+                <strong>Common Mistake (<code>cURL error 35: wrong version number</code>):</strong> Do not set Protocol Scheme to <code>https</code> while Port is still <code>8080</code>. Reverb listens on plain HTTP on port <code>8080</code>, so public SSL connections must target Nginx on Port <code>443</code> with both <code>/app/</code> and <code>/apps/</code> proxied to <code>127.0.0.1:8080</code>.
+            </div>
 
             <h2>4. Firewall &amp; Port Requirements</h2>
             <table class="data-table">
